@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -31,6 +32,8 @@ constexpr std::array<char, 8> mark{'G', 'S', 'U', 'S', 'P', 'N', 'D', '1'};
 constexpr const char* stateEnding = ".suspended";
 constexpr const char* asideEnding = ".earlier";
 constexpr const char* triedEnding = ".tried";
+/// Added to the name of a file that is being written.
+constexpr const char* freshEnding = ".new";
 constexpr std::size_t longestText = 1U << 20U;
 constexpr std::size_t chunkSize = 1U << 18U;
 constexpr int level = 1;
@@ -273,6 +276,26 @@ std::string nameOf(const std::string& game) {
     return name;
 }
 
+/// The game whose state lies in a file `name`, or nothing when `nameOf` never made it.
+std::optional<std::string> gameOf(const std::string& name) {
+    std::string game;
+    for (std::size_t at = 0; at < name.size(); ++at) {
+        if (name[at] != '%') {
+            game += name[at];
+            continue;
+        }
+        unsigned code = 0;
+        const char* digits = name.data() + at + 1;
+        if (at + 2 >= name.size() ||
+            std::from_chars(digits, digits + 2, code, 16).ptr != digits + 2) {
+            return std::nullopt;
+        }
+        game += static_cast<char>(code);
+        at += 2;
+    }
+    return game;
+}
+
 Header readHeader(Reader& reader, const Check& check) {
     std::array<char, mark.size()> found{};
     reader.bytes(std::as_writable_bytes(std::span{found}));
@@ -440,8 +463,14 @@ std::vector<Header> Store::states() const {
             Header header = readHeader(reader, check_);
             header.tried = fs::exists(fileOf(header.game, triedEnding), none);
             all.push_back(std::move(header));
-        } catch (const Damaged&) {
-            continue;
+        } catch (const Damaged& damaged) {
+            // Told of as well, or its owner could never clear it.
+            if (const auto game = gameOf(entry.path().stem().string())) {
+                Header header;
+                header.game = *game;
+                header.unusable = damaged.what();
+                all.push_back(std::move(header));
+            }
         }
     }
     std::ranges::sort(all, std::ranges::greater{}, &Header::written);
@@ -491,7 +520,7 @@ std::variant<Reading, Refusal> Store::read(const std::string& game) const {
 
 std::optional<Refusal> Store::writeTo(const fs::path& file, const State& state) const {
     fs::path fresh = file;
-    fresh += ".new";
+    fresh += freshEnding;
     std::error_code none;
     try {
         fs::create_directories(folder_);
@@ -535,7 +564,10 @@ std::optional<Refusal> Store::write(const State& state) const {
 
 void Store::clear(const std::string& game) const {
     std::error_code none;
-    fs::remove(fileOf(game, stateEnding), none);
+    const fs::path file = fileOf(game, stateEnding);
+    fs::remove(file, none);
+    // What a process that was ended while it wrote left behind.
+    fs::remove(fs::path{file} += freshEnding, none);
     unmarkTried(game);
 }
 

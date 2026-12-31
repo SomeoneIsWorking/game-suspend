@@ -110,7 +110,8 @@ class Store {
   public:
     Store(std::filesystem::path folder, Check check);
 
-    /// Every state there, the newest first. Reads headers alone.
+    /// Every state there, the newest first. Reads headers alone; one whose header is damaged comes
+    /// last, with its game and why it is unusable, so that it can be told of and cleared.
     [[nodiscard]] std::vector<Header> states() const;
     [[nodiscard]] std::optional<Header> find(const std::string& game) const;
 

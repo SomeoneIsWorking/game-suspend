@@ -117,8 +117,19 @@ void aDamagedOrForeignOneIsRefused(const fs::path& folder) {
     fs::resize_file(file, size / 3);
     expect(std::holds_alternative<Refusal>(store.read("game")), "so is one cut short");
     fs::resize_file(file, 5);
-    expect(store.states().empty() && std::holds_alternative<Refusal>(store.read("game")),
+    expect(std::holds_alternative<Refusal>(store.read("game")),
            "and one with hardly anything in it");
+    const State named = stateOf("a game: 1", 2);
+    expect(!store.write(named), "one is written under a name with other signs");
+    fs::resize_file(folder / "a%20game%3a%201.suspended", 5);
+    std::ofstream{folder / "game.suspended.new"}.put('x');
+    const std::vector<Header> left = store.states();
+    expect(left.size() == 2 && !left[0].unusable.empty() && !left[1].unusable.empty(),
+           "both are told of as unusable");
+    for (const Header& header : left) {
+        store.clear(header.game);
+    }
+    expect(fs::is_empty(folder), "and cleared, with what an ended write left");
 }
 
 void aCrashWhileLoadingIsNotRepeated(const fs::path& folder) {
