@@ -24,7 +24,7 @@ while (running) {
 }
 ```
 
-With openSU's port SDK (its `suspendDone` and `resumeDone` are not on openSU's `main` yet):
+With openSU's port SDK:
 
 ```cpp
 port.suspend = [&] { keeper.suspend([&](const std::string& refused) { link.suspendDone(refused); }); };
